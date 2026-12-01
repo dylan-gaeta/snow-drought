@@ -33,3 +33,9 @@ the current dataset is kept if it offers the variable. Visitors can choose a
 different dataset or use Dataset mode to follow one product across variables.
 Shared links and remembered selections retain their chosen dataset; a first
 visit still opens on ERA5-Land 2 m air temperature.
+
+The map retains the selected year when changing datasets, variables, or months.
+Records ending before that year are labeled in the dataset selector. A missing
+map shows a coverage message and keeps the year selected; viewing an older year
+requires changing the year control. Time Series and Seasonal Cycle also retain
+the selected year in their regional tables when changing datasets.

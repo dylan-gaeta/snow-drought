@@ -664,6 +664,18 @@ table.headline-table tr.group-row td {
 .select-field { display: inline-flex; flex-direction: column; gap: 0.25rem; font-size: 0.75rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .select-field select { text-transform: none; font-weight: 400; letter-spacing: normal; color: var(--text); }
 
+/* The full variable list has longer labels than any one dataset's list.
+   Keep native selects within a phone's viewport, including inline labels
+   such as Compare's overlay-variable control. */
+@media (max-width: 820px) {
+  .selector-row > select,
+  .selector-row > .select-field,
+  .selector-row > .boundary-toggle { min-width: 0; max-width: 100%; }
+  .selector-row > .select-field select,
+  .selector-row > .boundary-toggle select { min-width: 0; max-width: 100%; }
+  .selector-row > .boundary-toggle { flex-wrap: wrap; }
+}
+
 /* About page problem-report form: the same captioned fields, stacked. */
 .feedback-form { display: flex; flex-direction: column; gap: 0.9rem; max-width: 720px; }
 .feedback-form .select-field { display: flex; }
@@ -1214,6 +1226,10 @@ table.headline-table tr.group-row td {
 /* Horizontal year scrubber in the map's year control: drag across the record
    to step through the years that have a COG (indices into availableYears). */
 .ol-year-slider-wrap { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 820px) {
+  .year-control-wrap { flex-wrap: wrap; justify-content: center; }
+  .ol-year-slider-wrap { flex: 1 0 100%; order: -1; }
+}
 .ol-year-slider { width: 100%; accent-color: var(--blue-dark); cursor: pointer; display: block; }
 .ol-year-axis { position: relative; height: 1.3em; margin-top: 18px; }
 .ol-year-tick { position: absolute; transform: translateX(-50%); font-size: 12px; color: var(--text-muted); white-space: nowrap; }

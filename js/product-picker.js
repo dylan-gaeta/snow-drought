@@ -21,6 +21,7 @@
 //   persist: bool        -- read/write the shared last-selection in localStorage.
 //   seedFromUrl: bool    -- seed the initial selection from the URL hash.
 //   defaultView: { category, product, response }  -- first-visit fallback.
+//   datasetLabel(product, response) -> string    -- optional coverage label.
 //   onChange(entry, selection)  -- selection = { category, product, response, region }.
 
 // Shared current selection for the single-product pages (Time Series, Seasonal
@@ -152,12 +153,17 @@ function createProductPicker(opts) {
   }
 
   function renderSelects() {
+    const datasetLabel = (product) => {
+      const vars = datasetVariables[product];
+      const response = vars.includes(state.response) ? state.response : vars[0];
+      return opts.datasetLabel ? opts.datasetLabel(product, response) : productDisplay(product);
+    };
     if (state.pivot === "dataset") {
-      fillPickerSelect(datasetSelect, allDatasets, state.product, productDisplay);
+      fillPickerSelect(datasetSelect, allDatasets, state.product, datasetLabel);
       fillVariableSelect(variableSelect, datasetVariables[state.product], state.response, variableCategory);
     } else {
       fillVariableSelect(variableSelect, allVariables, state.response, variableCategory);
-      fillPickerSelect(datasetSelect, variableDatasets[state.response], state.product, productDisplay);
+      fillPickerSelect(datasetSelect, variableDatasets[state.response], state.product, datasetLabel);
     }
   }
 
@@ -278,7 +284,7 @@ function createProductPicker(opts) {
   }
 
   return {
-    init, select,
+    init, select, refreshLabels: renderSelects,
     getSelection: () => ({ category: state.category, product: state.product, response: state.response, region: state.region, entry: currentEntry() }),
   };
 }

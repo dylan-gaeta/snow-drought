@@ -28,6 +28,20 @@ function parseSharedMapViewFromUrl() {
 
 let pendingSharedMapView = null;
 let mapPicker = null;
+let mapRenderRequest = 0;
+
+// Flag older records before selection; the map style supplies exact coverage
+// for the chosen month/season once that dataset is loaded.
+function mapDatasetLabel(product, response) {
+  const label = productDisplay(product);
+  if (olMapState.mode === "climatology" || olMapState.year === null) return label;
+  const entry = findResponseEntry(product, response);
+  const first = parseInt(entry.record_start?.slice(0, 4), 10);
+  const last = parseInt(entry.record_end?.slice(0, 4), 10);
+  if (olMapState.year > last) return `${label} (record ends ${last})`;
+  if (olMapState.year < first) return `${label} (record starts ${first})`;
+  return label;
+}
 
 // First-ever visit (no shared-view URL hash, no remembered localStorage
 // selection) opens on this view rather than whatever happens to sort first
@@ -97,6 +111,7 @@ function initMapPicker() {
     persist: true,
     seedFromUrl: true,
     defaultView: DEFAULT_MAP_VIEW,
+    datasetLabel: mapDatasetLabel,
     onChange: onMapSelectionChanged,
   });
   mapPicker.init();
@@ -735,34 +750,33 @@ function updateYearControlForPeriod(slot) {
     .filter((k) => k.startsWith(prefix))
     .map((k) => parseInt(k.slice(prefix.length), 10))
     .sort((a, b) => a - b);
-  olMapState.availableYears = years;
-  // Not every product/period has this mode's COGs yet (e.g. the raw-value
-  // export is still mid-rollout) -- hide the control entirely rather than
-  // show it stuck at an empty range with no year to pick.
-  if (years.length === 0) {
+  // Choose a year only on the first visit. A new dataset or period must
+  // never silently replace a selected year with an older one.
+  if (olMapState.year === null && years.length) olMapState.year = years[years.length - 1];
+  if (olMapState.year === null) {
+    olMapState.availableYears = [];
     wrap.style.display = "none";
-    olMapState.year = null;
     return;
   }
+  const controlYears = Array.from(new Set([...years, olMapState.year])).sort((a, b) => a - b);
+  olMapState.availableYears = controlYears;
   wrap.style.display = "flex";
-  if (!years.includes(olMapState.year)) {
-    olMapState.year = years[years.length - 1];
-  }
   select.innerHTML = "";
-  years.forEach((year) => {
+  controlYears.forEach((year) => {
     const option = document.createElement("option");
     option.value = String(year);
-    option.textContent = String(year);
+    option.textContent = years.includes(year) ? String(year) : `${year} (no data)`;
     select.appendChild(option);
   });
   select.value = String(olMapState.year);
-  // The scrubber ranges over availableYears by INDEX (years aren't always
-  // contiguous), so dragging it steps through exactly the years that have a COG.
+  // Include the retained missing year alongside years with maps. Moving to
+  // an available year now always requires an explicit user action.
   const slider = document.getElementById("ol-year-slider");
   slider.min = "0";
-  slider.max = String(years.length - 1);
-  slider.value = String(Math.max(0, years.indexOf(olMapState.year)));
-  buildYearAxis(years);
+  slider.max = String(controlYears.length - 1);
+  slider.value = String(controlYears.indexOf(olMapState.year));
+  slider.disabled = controlYears.length < 2;
+  buildYearAxis(controlYears);
   updateYearStepperButtons();
 }
 
@@ -823,7 +837,7 @@ function stepYear(delta) {
 // while the map itself sits in Climatology mode (only the year CONTROL is
 // hidden there, see updateYearControlForPeriod), so the same target year
 // stays available here regardless of which mode the map is showing.
-async function renderRegionValuesTable(entry) {
+async function renderRegionValuesTable(entry, request) {
   const heading = document.getElementById("ol-region-table-heading");
   const note = document.getElementById("ol-region-table-note");
   const body = document.getElementById("ol-region-table-body");
@@ -835,6 +849,7 @@ async function renderRegionValuesTable(entry) {
   }
   const period = olMapState.period;
   const data = await fetchTimeseriesJson(`${mapPickerState.product}_${mapPickerState.response}`);
+  if (request !== mapRenderRequest) return;
   // The table is mode-independent (raw value / normal / anomaly / sigma / rank
   // for one year), so it should populate even on a fresh load in Climatology
   // mode -- whose year CONTROL is hidden but whose target year is still
@@ -872,6 +887,7 @@ function latestYearInData(data) {
 }
 
 async function updateInteractiveMapLayer() {
+  const request = ++mapRenderRequest;
   const entry = currentResponseEntry();
   const titleEl = document.getElementById("ol-map-title");
   if (titleEl) {
@@ -888,8 +904,8 @@ async function updateInteractiveMapLayer() {
   // whole function (and so this call), whenever fetchMapStyle() finds no
   // style JSON for this product/response at all -- see its own "if
   // (!style) ... return" branch.
-  renderRegionValuesTable(entry);
   const style = await fetchMapStyle(mapPickerState.product, mapPickerState.response);
+  if (request !== mapRenderRequest) return;
   olMapState.currentStyle = style; // for playableMonths() -- which months have a COG for this mode+year
   const emptyMsg = document.getElementById("ol-map-empty");
   // Reset to the default "no data expected" wording every call -- only the
@@ -920,12 +936,10 @@ async function updateInteractiveMapLayer() {
   const slot = style.periods[olMapState.period];
   updateModeToggleAvailability(slot);
   updateYearControlForPeriod(slot);
+  if (mapPicker) mapPicker.refreshLabels();
   updatePeriodAvailability();
-  // Re-render the title now that year/mode are reconciled to this product's
-  // actual coverage: the two calls above can clamp the year to the product's
-  // last available year or fall the mode back to an available one, and the
-  // title set at the top of this function uses the pre-reconciliation values
-  // -- without this it would mislabel the year/mode of the raster drawn below.
+  renderRegionValuesTable(entry, request);
+  // Re-render after the first-visit year and available mode are resolved.
   if (titleEl) {
     const drawnModeLabel = olMapState.mode === "climatology" ? "Climatology" : olMapState.mode === "raw" ? "Raw units" : "Anomaly";
     const drawnWhen = olMapState.mode === "climatology"
@@ -939,11 +953,20 @@ async function updateInteractiveMapLayer() {
     wrap.style.display = "none";
     emptyMsg.style.display = "block";
     document.getElementById("ol-legend").innerHTML = "";
+    const modeLabel = olMapState.mode === "anomaly" ? "anomaly" : "raw-value";
+    const coveredYears = Object.keys(slot).filter((k) => k.startsWith(`${olMapState.mode}_`))
+      .map((k) => parseInt(k.split("_").pop(), 10)).sort((a, b) => a - b);
+    const last = coveredYears[coveredYears.length - 1];
+    const coverage = last === undefined ? "No maps are available for this mode and period."
+      : `The latest available ${periodLabel(olMapState.period)} ${modeLabel} map is ${last}.`;
+    emptyMsg.textContent = `${productDisplay(mapPickerState.product)} has no ${periodLabel(olMapState.period)} ${olMapState.year} ${modeLabel} map. ${coverage} The selected year is still ${olMapState.year}; choose another dataset or change the year explicitly.`;
+    document.getElementById("ol-query-readout").textContent = "No map values for the selected year.";
     return;
   }
   const file = fileEntry.file;
   wrap.style.display = "";
   emptyMsg.style.display = "none";
+  document.getElementById("ol-query-readout").textContent = "Click the map to read a pixel value.";
 
   const url = assetUrl(`cogs/${file}`);
   // One COG holds every year of a product/variable/period/view as bands; the
@@ -990,6 +1013,7 @@ async function updateInteractiveMapLayer() {
       layer = null;
     }
   }
+  if (request !== mapRenderRequest) return;
   if (layer === null) {
     wrap.style.display = "none";
     emptyMsg.style.display = "block";
@@ -1227,6 +1251,7 @@ function togglePeriodPlayback() {
 }
 
 async function renderInteractiveMap() {
+  const request = ++mapRenderRequest;
   initInteractiveMap();
   if (!olMapState.map) {
     document.getElementById("ol-map-empty").style.display = "block";
@@ -1235,6 +1260,7 @@ async function renderInteractiveMap() {
     return;
   }
   const style = await fetchMapStyle(mapPickerState.product, mapPickerState.response);
+  if (request !== mapRenderRequest) return;
   stopPeriodPlayback();
   if (!style) {
     // Without this, the period slider/year toggle/boundary checkbox stay

@@ -8,6 +8,8 @@ let seasonalAvailableYears = [];  // every selectable winter year for this produ
 let seasonalYearColor = {};       // year -> stable hex color for this product
 let seasonalTableWindow = "DJFM"; // regional-summary-table window + year (feeds the shared table)
 let seasonalTableYear = null;
+let seasonalRenderRequest = 0;
+let seasonalTableRequest = 0;
 
 // Distinct from manifest.seasonal_highlight_year_colors (an orange/red
 // family) and from the teal climatology-mean line, so non-highlight years
@@ -84,8 +86,10 @@ function buildSeasonalYears(entry) {
 }
 
 async function renderSeasonal() {
+  const request = ++seasonalRenderRequest;
   const chart = document.getElementById("seasonal-chart");
   const data = await fetchSeasonalJson(`${pickerState.product}_${pickerState.response}`);
+  if (request !== seasonalRenderRequest) return;
   if (!data) {
     chart.innerHTML = '<p class="chart-empty">No seasonal data for this product.</p>';
     return;
@@ -128,6 +132,7 @@ async function renderSeasonal() {
   let tsRegion = null;
   if (needsTimeseries) {
     const tsData = await fetchTimeseriesJson(`${pickerState.product}_${pickerState.response}`);
+    if (request !== seasonalRenderRequest) return;
     tsRegion = tsData.regions[pickerState.region];
   }
   seasonalAvailableYears
@@ -210,9 +215,11 @@ function renderSeasonalLegend() {
 // Regional summary table (shared design with the Map + Time Series pages):
 // every region's raw value / anomaly / sigma / rank for the selected window+year.
 async function renderSeasonalRegionTable() {
+  const request = ++seasonalTableRequest;
   const body = document.getElementById("seasonal-region-table-body");
   if (!body) return;
   const data = await fetchTimeseriesJson(`${pickerState.product}_${pickerState.response}`);
+  if (request !== seasonalTableRequest) return;
   document.getElementById("seasonal-region-table-heading").textContent =
     `Regional values — ${productDisplay(pickerState.product)} · ${responseDisplay(data.response)}, ${periodLabel(seasonalTableWindow)} ${seasonalTableYear}`;
   const rawHeader = document.getElementById("seasonal-region-rawval-th");
@@ -234,7 +241,7 @@ function onSeasonalSelectionChanged(entry) {
   buildSeasonalYears(entry);
   const recordEndYear = entry.record_end ? parseInt(entry.record_end.slice(0, 4), 10) : null;
   const { maxYear } = fullRecordYearRange();
-  seasonalTableYear = Math.min(recordEndYear || maxYear, maxYear);
+  if (seasonalTableYear === null) seasonalTableYear = Math.min(recordEndYear || maxYear, maxYear);
   const yearSel = document.getElementById("seasonal-table-year-select");
   if (yearSel) yearSel.value = String(seasonalTableYear);
   renderSeasonal();

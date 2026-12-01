@@ -7,6 +7,8 @@ let timeseriesSeries = "value";
 let timeseriesStartYear = null; // null = default recent window, see populateStartYearControl
 let tsTableWindow = "DJFM"; // regional-summary-table window + year (feeds the shared table)
 let tsTableYear = null;
+let timeseriesRenderRequest = 0;
+let timeseriesTableRequest = 0;
 
 // Default view starts at 2000, or the product's own first year if that's
 // later -- the full 1990-2026 record crams ~430 monthly points into a solid
@@ -42,8 +44,11 @@ function populateStartYearControl(entry) {
 }
 
 async function renderTimeseries() {
+  const request = ++timeseriesRenderRequest;
   const chart = document.getElementById("timeseries-chart");
   const data = await fetchTimeseriesJson(`${pickerState.product}_${pickerState.response}`);
+  // A slow response from an earlier selection must not overwrite the new view.
+  if (request !== timeseriesRenderRequest) return;
   // Set before the no-data check, so the heading always names the region shown.
   document.getElementById("timeseries-title").textContent = `${productDisplay(pickerState.product)} · ${responseDisplay(data.response)} — ${regionLabelFor(pickerState.region)}`;
   const region = data.regions[pickerState.region];
@@ -155,9 +160,11 @@ async function renderTimeseries() {
 // Regional summary table (shared design with the Map + Seasonal pages): every
 // region's raw value / anomaly / sigma / rank for the selected window + year.
 async function renderTimeseriesRegionTable() {
+  const request = ++timeseriesTableRequest;
   const body = document.getElementById("timeseries-region-table-body");
   if (!body) return;
   const data = await fetchTimeseriesJson(`${pickerState.product}_${pickerState.response}`);
+  if (request !== timeseriesTableRequest) return;
   document.getElementById("timeseries-region-table-heading").textContent =
     `Regional values — ${productDisplay(pickerState.product)} · ${responseDisplay(data.response)}, ${periodLabel(tsTableWindow)} ${tsTableYear}`;
   const note = document.getElementById("timeseries-region-table-note");
@@ -197,10 +204,11 @@ function onTimeseriesSelectionChanged(entry) {
   // A new product/response has its own record span -- last product's start
   // year may not even exist in this one, so reset rather than carry it over.
   populateStartYearControl(entry);
-  // Point the regional-summary table at this product's latest available year.
+  // Choose the initial table year once; a new product must not silently
+  // turn a selected 2026 comparison into a 2025 comparison.
   const recordEndYear = entry.record_end ? parseInt(entry.record_end.slice(0, 4), 10) : null;
   const { maxYear } = fullRecordYearRange();
-  tsTableYear = Math.min(recordEndYear || maxYear, maxYear);
+  if (tsTableYear === null) tsTableYear = Math.min(recordEndYear || maxYear, maxYear);
   const yearSel = document.getElementById("timeseries-table-year-select");
   if (yearSel) yearSel.value = String(tsTableYear);
   renderTimeseries();
