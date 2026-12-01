@@ -23,3 +23,13 @@ A public, data-forward dashboard built on top of `snowdrought-carbon`, a NOAA Gl
 ## Architecture
 
 Static site (HTML/CSS/vanilla JS) hosted on GitHub Pages. All data — JSON time series, Cloud-Optimized GeoTIFFs, and static figures — is served from a Cloudflare R2 bucket, exported from the private `snowdrought-carbon` pipeline via `dashboard_export.py` and `dashboard_cog_export.py`.
+
+## Dataset defaults
+
+The shared selectors on Map, Time Series, Seasonal Cycle, Compare, and Figure
+Gallery open in Variable mode. Choosing a variable selects MODIS–VIIRS hybrid
+when the page offers that record (currently GPP, LAI, NDVI, and EVI). Otherwise,
+the current dataset is kept if it offers the variable. Visitors can choose a
+different dataset or use Dataset mode to follow one product across variables.
+Shared links and remembered selections retain their chosen dataset; a first
+visit still opens on ERA5-Land 2 m air temperature.

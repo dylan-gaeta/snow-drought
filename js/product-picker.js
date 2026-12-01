@@ -27,7 +27,12 @@
 // Cycle, Gallery) that read it directly as `pickerState.{product,response,region}`.
 // The initProductPicker wrapper keeps this in sync with its one instance;
 // Map/Compare build their own createProductPicker instances and do not use it.
-const pickerState = { pivot: "dataset", category: null, product: null, response: null, region: "ALL" };
+const pickerState = { pivot: "variable", category: null, product: null, response: null, region: "ALL" };
+
+// Prefer the hybrid wherever this page's filtered manifest offers it (currently
+// GPP, LAI, NDVI and EVI). Dataset mode and explicit dataset selections still
+// let visitors follow any individual product.
+const PREFERRED_PICKER_PRODUCT = "MODIS-VIIRS";
 
 // The manifest entry for the shared pickerState selection. Used by the pages
 // that read pickerState directly (Gallery reads its figures off this).
@@ -65,10 +70,11 @@ function buildPickerIndexes(filter, valuesOnly) {
   // ERA5-Land has climate, soil-moisture and snow responses); de-duplicate
   // while keeping category_order's first-seen order.
   Object.keys(datasetVariables).forEach((p) => { datasetVariables[p] = Array.from(new Set(datasetVariables[p])); });
-  // Datasets are listed by their displayed name (e.g. "NOAA-20 VIIRS" under N),
-  // not by registry key.
+  // Put the preferred dataset first for each variable; all remaining datasets
+  // (and the full Dataset-mode list) sort by their displayed name.
   const byLabel = (a, b) => productDisplay(a).localeCompare(productDisplay(b));
-  Object.keys(variableDatasets).forEach((r) => { variableDatasets[r] = Array.from(new Set(variableDatasets[r])).sort(byLabel); });
+  const byPreference = (a, b) => Number(b === PREFERRED_PICKER_PRODUCT) - Number(a === PREFERRED_PICKER_PRODUCT) || byLabel(a, b);
+  Object.keys(variableDatasets).forEach((r) => { variableDatasets[r] = Array.from(new Set(variableDatasets[r])).sort(byPreference); });
   const allDatasets = Object.keys(datasetVariables).sort(byLabel);
   const allVariables = Object.keys(variableDatasets).sort((a, b) => a.localeCompare(b));
   return { datasetVariables, variableDatasets, entryCategoryByPair, variableCategory, allDatasets, allVariables };
@@ -138,7 +144,7 @@ function createProductPicker(opts) {
 
   const index = buildPickerIndexes(opts.filter, opts.valuesOnly === true);
   const { datasetVariables, variableDatasets, entryCategoryByPair, variableCategory, allDatasets, allVariables } = index;
-  const state = { pivot: "dataset", category: null, product: null, response: null, region: "ALL" };
+  const state = { pivot: "variable", category: null, product: null, response: null, region: "ALL" };
 
   function currentEntry() {
     const category = entryCategoryByPair[state.product + " " + state.response];
@@ -202,7 +208,12 @@ function createProductPicker(opts) {
       state.response = event.target.value;
       if (state.pivot === "variable") {
         const datasets = variableDatasets[state.response];
-        if (!datasets.includes(state.product)) state.product = datasets[0];
+        // A newly chosen variable uses the hybrid even when the previous
+        // dataset also offers it. Without a hybrid, retain a compatible dataset
+        // before falling back to the first available one. The filtered index
+        // keeps this choice valid on Map and on pages requiring a baseline.
+        if (datasets.includes(PREFERRED_PICKER_PRODUCT)) state.product = PREFERRED_PICKER_PRODUCT;
+        else if (!datasets.includes(state.product)) state.product = datasets[0];
       }
       renderSelects();
       settle();
